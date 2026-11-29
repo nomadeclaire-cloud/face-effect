@@ -193,6 +193,7 @@ async function startCamera(deviceId) {
   } catch (e) {
     if (deviceId) return startCamera("");
     setDot("#cam", "bad", "카메라를 열 수 없어요");
+    if (e.name === "NotReadableError" || e.name === "TrackStartError") return showErr("📷 카메라를 다른 프로그램(예: Studio)이 이미 쓰고 있어요\n\n윈도우에서는 카메라를 두 프로그램이 같이 못 쓰는 경우가 많아요. Studio의 카메라 소스를 끄고, Chrome에서 '카메라+이펙트' 화면을 열어 Studio '창 캡처'로 가져와 주세요.");
     showErr("📷 카메라를 쓸 수 없어요 (" + e.name + ")\n\nStudio 링크 소스가 카메라를 막고 있다면, 이 주소를 Chrome에서 열고 Studio에서 '창 캡처'로 가져와 주세요.");
   }
 }
