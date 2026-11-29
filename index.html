@@ -200,7 +200,8 @@ async function startCamera(deviceId) {
 }
 // ?camname=YYCam picks the first camera whose name contains that text (e.g. a filter app's virtual camera)
 async function pickByName() {
-  const want = (params.get("camname") || "").toLowerCase(); if (!want) return "";
+  // default: prefer YYCam Pro (Windows hosts) if installed, else the normal webcam (Mac)
+  const want = (params.get("camname") || (params.get("cam") ? "" : "yycam")).toLowerCase(); if (!want) return "";
   try {
     let devs = await navigator.mediaDevices.enumerateDevices();
     if (!devs.some(d => d.label)) { // labels appear only after permission
