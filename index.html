@@ -180,37 +180,84 @@ if (state.demo) setTimeout(() => trigger("blue", "자동 테스트"), 2500);
 // ---------- camera ----------
 function setDot(id, cls, txt) { $(id + "Dot").className = "dot " + cls; $(id + "Txt").innerHTML = txt; }
 
-async function startCamera(deviceId) {
-  if (cam.srcObject) cam.srcObject.getTracks().forEach(t => t.stop());
+// getUserMedia can hang forever on Windows when another app holds the webcam: always time out
+function gum(video, ms = 6000) {
+  return Promise.race([
+    navigator.mediaDevices.getUserMedia({ video, audio: false }),
+    new Promise((_, rej) => setTimeout(() => rej({ name: "Timeout" }), ms)),
+  ]);
+}
+async function openDevice(deviceId) {
   const video = { width: { ideal: 1280 }, height: { ideal: 720 } };
   if (deviceId) video.deviceId = { exact: deviceId };
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
-    cam.srcObject = stream; await cam.play(); $("#err").style.display = "none";
-    const s = stream.getVideoTracks()[0].getSettings();
-    state.cam = s.deviceId || deviceId || ""; syncUI();
-    setDot("#cam", "ok", `카메라 연결됨 <b>${cam.videoWidth}×${cam.videoHeight}</b>`);
-    listCameras();
-  } catch (e) {
-    if (deviceId) return startCamera("");
-    setDot("#cam", "bad", "카메라를 열 수 없어요");
-    if (e.name === "NotReadableError" || e.name === "TrackStartError") return showErr("📷 카메라를 다른 프로그램(예: Studio)이 이미 쓰고 있어요\n\n윈도우에서는 카메라를 두 프로그램이 같이 못 쓰는 경우가 많아요. Studio의 카메라 소스를 끄고, Chrome에서 '카메라+이펙트' 화면을 열어 Studio '창 캡처'로 가져와 주세요.");
-    showErr("📷 카메라를 쓸 수 없어요 (" + e.name + ")\n\nStudio 링크 소스가 카메라를 막고 있다면, 이 주소를 Chrome에서 열고 Studio에서 '창 캡처'로 가져와 주세요.");
-  }
+  const stream = await gum(video);
+  if (cam.srcObject) cam.srcObject.getTracks().forEach(t => t.stop());
+  cam.srcObject = stream; await cam.play(); $("#err").style.display = "none";
+  const st = stream.getVideoTracks()[0];
+  state.cam = st.getSettings().deviceId || deviceId || ""; syncUI();
+  setDot("#cam", "ok", `카메라 연결됨 <b>${cam.videoWidth}×${cam.videoHeight}</b>`);
+  listCameras();
+  return st.label || "";
 }
-// ?camname=YYCam picks the first camera whose name contains that text (e.g. a filter app's virtual camera)
-async function pickByName() {
-  // default: prefer YYCam Pro (Windows hosts) if installed, else the normal webcam (Mac)
-  const want = (params.get("camname") || (params.get("cam") ? "" : "yycam")).toLowerCase(); if (!want) return "";
-  try {
-    let devs = await navigator.mediaDevices.enumerateDevices();
-    if (!devs.some(d => d.label)) { // labels appear only after permission
-      const s = await navigator.mediaDevices.getUserMedia({ video: true }); s.getTracks().forEach(t => t.stop());
-      devs = await navigator.mediaDevices.enumerateDevices();
-    }
-    const d = devs.find(d => d.kind === "videoinput" && d.label.toLowerCase().includes(want));
-    return d ? d.deviceId : "";
-  } catch { return ""; }
+async function videoInputs() {
+  return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+}
+const WANT = (params.get("camname") || "yycam").toLowerCase();
+// order: ?cam id, name match (YYCam filter app by default), then every other camera
+function ordered(devs) {
+  const score = d => (d.deviceId === params.get("cam") ? 0 : d.label.toLowerCase().includes(WANT) ? 1 : 2);
+  return [...devs].sort((a, b) => score(a) - score(b));
+}
+async function startCamera(deviceId) {
+  setDot("#cam", "warn", "카메라 여는 중…");
+  if (deviceId) { try { await openDevice(deviceId); return; } catch {} }
+  let devs = await videoInputs();
+  const errors = [];
+  if (!devs.some(d => d.label)) {
+    // no permission yet: one plain request, then switch to the preferred device by name
+    try {
+      const label = await openDevice("");
+      devs = await videoInputs();
+      const best = ordered(devs)[0];
+      if (best && best.label !== label && best.label.toLowerCase().includes(WANT)) { try { await openDevice(best.deviceId); } catch {} }
+      return;
+    } catch (e) { errors.push(["기본 카메라", e.name]); devs = await videoInputs(); }
+  }
+  for (const d of ordered(devs)) {
+    if (!d.deviceId) continue;
+    setDot("#cam", "warn", "카메라 여는 중: " + (d.label || "카메라"));
+    try { await openDevice(d.deviceId); return; } catch (e) { errors.push([d.label || "카메라", e.name]); }
+  }
+  setDot("#cam", "bad", "카메라를 열 수 없어요");
+  showCamHelp(devs, errors);
+}
+function showCamHelp(devs, errors) {
+  const e = $("#err"); e.innerHTML = ""; e.style.display = "block"; e.style.whiteSpace = "normal";
+  const h = document.createElement("div"); h.style.fontWeight = "700";
+  h.textContent = "📷 카메라를 열 수 없어요";
+  const busy = errors.some(([, n]) => n === "NotReadableError" || n === "TrackStartError" || n === "Timeout");
+  const denied = errors.some(([, n]) => n === "NotAllowedError");
+  const p = document.createElement("div"); p.style.cssText = "margin:8px 0 12px;font-size:15px";
+  p.textContent = denied
+    ? "카메라 권한이 차단돼 있어요. 주소창 오른쪽 카메라 아이콘을 눌러 '허용'으로 바꾼 뒤 새로고침(F5) 하세요."
+    : busy
+    ? "다른 프로그램이 카메라를 쓰고 있어요. TikTok LIVE Studio의 카메라 소스를 삭제하거나 Studio를 잠시 닫은 뒤, 아래에서 카메라를 골라 주세요."
+    : "아래에서 카메라를 골라 주세요.";
+  e.append(h, p);
+  const row = document.createElement("div"); row.style.cssText = "display:flex;flex-direction:column;gap:6px";
+  devs.forEach((d, i) => {
+    const b = document.createElement("button"); b.style.background = "#5a1f27";
+    b.textContent = "▶ " + (d.label || "카메라 " + (i + 1));
+    b.onclick = () => { e.style.display = "none"; startCamera(d.deviceId); };
+    row.appendChild(b);
+  });
+  const r = document.createElement("button"); r.textContent = "↻ 다시 시도 (새로고침)"; r.onclick = () => location.reload();
+  row.appendChild(r); e.appendChild(row);
+  if (errors.length) {
+    const small = document.createElement("div"); small.style.cssText = "margin-top:10px;font-size:12px;opacity:.75";
+    small.textContent = errors.map(([l, n]) => l + ": " + n).join(" · ");
+    e.appendChild(small);
+  }
 }
 async function listCameras() {
   const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
@@ -219,14 +266,13 @@ async function listCameras() {
     const o = document.createElement("option"); o.value = d.deviceId; o.textContent = d.label || `카메라 ${i + 1}`;
     if (d.deviceId === state.cam) o.selected = true; sel.appendChild(o);
   });
-  sel.onchange = () => startCamera(sel.value);
+  sel.onchange = () => openDevice(sel.value).catch(e => showCamHelp([], [[sel.selectedOptions[0].textContent, e.name]]));
 }
 if (!navigator.mediaDevices?.getUserMedia) {
   setDot("#cam", "bad", "이 화면에서는 카메라를 쓸 수 없어요");
   showErr("이 환경은 카메라 기능을 지원하지 않아요. Chrome에서 열어 주세요.");
 } else {
-  pickByName().then(id => startCamera(id || state.cam));
-  setTimeout(() => { if (!cam.srcObject) showErr("📷 카메라 연결을 기다리는 중이에요 (10초 넘게 응답 없음)\n\n이 화면에서 카메라 권한 창이 뜨지 않으면, Chrome에서 열고 Studio '창 캡처'로 가져와 주세요."); }, 10000);
+  startCamera(params.get("cam") || "");
 }
 
 // ---------- face tracking ----------
