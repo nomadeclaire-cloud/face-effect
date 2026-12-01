@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>선물 이펙트 설정</title>
+<style>
+  :root{--bg:#f6f4f8;--card:#fff;--fg:#1d1b22;--muted:#6b6676;--line:#e4e0ea;--accent:#ff4f8b;--stage:#2a2730}
+  @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#141218;--card:#1e1b24;--fg:#f3f1f6;--muted:#a49fae;--line:#33303b;--stage:#0d0c10;color-scheme:dark}}
+  :root[data-theme="dark"]{--bg:#141218;--card:#1e1b24;--fg:#f3f1f6;--muted:#a49fae;--line:#33303b;--stage:#0d0c10;color-scheme:dark}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+  .wrap{max-width:980px;margin:0 auto;padding:24px max(16px,env(safe-area-inset-left,0px));display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px}
+  @media (max-width:760px){.wrap{grid-template-columns:1fr}}
+  h1{font-size:22px;margin:0 0 4px}
+  .muted{color:var(--muted);font-size:13px}
+  .stagebox{display:flex;justify-content:center;align-items:flex-start}
+  #stage{position:relative;background:var(--stage);border-radius:12px;overflow:hidden;touch-action:none;max-width:100%}
+  #stage canvas{position:absolute;inset:0;width:100%;height:100%}
+  #face{position:absolute;border:3px dashed var(--accent);border-radius:50%;cursor:grab;box-shadow:0 0 0 2000px rgba(0,0,0,.08)}
+  #face span{position:absolute;left:50%;top:-30px;transform:translateX(-50%);background:var(--accent);color:#fff;font-size:12px;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+  .step{font-weight:700}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  button{font:inherit;border:0;border-radius:10px;padding:9px 12px;cursor:pointer;background:var(--line);color:var(--fg)}
+  button.primary{background:var(--accent);color:#fff;font-weight:700}
+  button.on{outline:2px solid var(--accent)}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  input[type=range]{width:100%}
+  .url{font-size:12px;word-break:break-all;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;user-select:all}
+  #msg{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>선물 이펙트 설정</h1>
+    <p class="muted">방송 화면에서 내 얼굴이 있는 자리에 분홍 원을 맞춰 주세요. 한 번만 하면 돼요.</p>
+    <div class="stagebox"><div id="stage"><canvas id="cv"></canvas><div id="face"><span>내 얼굴 자리</span></div></div></div>
+  </div>
+  <div class="card">
+    <div class="step">1. 방송 화면 비율</div>
+    <div class="row"><button id="r916" class="on">세로 9:16</button><button id="r169">가로 16:9</button></div>
+
+    <div class="step">2. 얼굴 자리 맞추기</div>
+    <div class="muted">분홍 원을 끌어서 옮기고, 아래 막대로 크기를 맞춰요.</div>
+    <input type="range" id="size" min="12" max="70" value="36" aria-label="얼굴 크기">
+    <button id="camBtn">📷 내 카메라 보면서 맞추기 (자동으로 찾아줘요)</button>
+    <div id="msg"></div>
+
+    <div class="step">3. 미리보기</div>
+    <div class="row"><button data-fx="blue">파란 하트</button><button data-fx="blossom">볼 하트</button><button data-fx="tree">트리</button></div>
+
+    <div class="step">4. TikTok LIVE Studio에 넣기</div>
+    <div class="muted">Studio → 소스 추가 → <b>링크</b> → 아래 주소 붙여넣기 → 화면 전체 크기로 맞추기</div>
+    <div class="url" id="url"></div>
+    <button class="primary" id="copy">주소 복사</button>
+    <label class="muted"><input type="checkbox" id="demo" checked> 테스트용: 10초마다 자동으로 이펙트 보여주기</label>
+  </div>
+</div>
+<script type="module">
+import { FX_NAMES, trigger, drawEffects, makeMapper } from "./fx-common.js";
+import { FaceLandmarker, FilesetResolver } from "./lib/vision_bundle.mjs";
+const $ = s => document.querySelector(s);
+const stage = $("#stage"), cv = $("#cv"), ctx = cv.getContext("2d"), face = $("#face");
+const z = { cx: 0.5, cy: 0.33, fw: 0.36, ratio: 9 / 16 };
+try { Object.assign(z, JSON.parse(localStorage.getItem("fx-zone") || "{}")); } catch {}
+
+function layout() {
+  const maxH = Math.min(innerHeight - 140, 720), maxW = stage.parentElement.clientWidth;
+  let h = maxH, w = h * z.ratio; if (w > maxW) { w = maxW; h = w / z.ratio; }
+  stage.style.width = w + "px"; stage.style.height = h + "px";
+  cv.width = w * 2; cv.height = h * 2; place();
+}
+function place() {
+  const W = stage.clientWidth, H = stage.clientHeight, fw = z.fw * W, fh = fw * 1.3;
+  Object.assign(face.style, { left: z.cx * W - fw / 2 + "px", top: z.cy * H - fh / 2 + "px", width: fw + "px", height: fh + "px" });
+  $("#size").value = Math.round(z.fw * 100);
+  const u = new URL("overlay.html", location.href);
+  u.searchParams.set("zone", [z.cx, z.cy, z.fw].map(v => v.toFixed(3)).join(","));
+  if ($("#demo").checked) u.searchParams.set("demo", "1");
+  $("#url").textContent = u.href;
+  try { localStorage.setItem("fx-zone", JSON.stringify(z)); } catch {}
+}
+addEventListener("resize", layout);
+$("#r916").onclick = () => { z.ratio = 9 / 16; $("#r916").classList.add("on"); $("#r169").classList.remove("on"); layout(); };
+$("#r169").onclick = () => { z.ratio = 16 / 9; $("#r169").classList.add("on"); $("#r916").classList.remove("on"); layout(); };
+if (z.ratio > 1) { $("#r169").classList.add("on"); $("#r916").classList.remove("on"); }
+$("#size").oninput = e => { z.fw = e.target.value / 100; place(); };
+$("#demo").onchange = place;
+$("#copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("#url").textContent); $("#copy").textContent = "복사했어요 ✓"; }
+  catch { $("#copy").textContent = "주소를 직접 선택해서 복사하세요"; }
+  setTimeout(() => ($("#copy").textContent = "주소 복사"), 2000);
+};
+document.querySelectorAll("[data-fx]").forEach(b => (b.onclick = () => trigger(b.dataset.fx, 6)));
+
+// drag the face circle
+let drag = null;
+face.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, cx: z.cx, cy: z.cy }; face.setPointerCapture(e.pointerId); });
+face.addEventListener("pointermove", e => {
+  if (!drag) return;
+  z.cx = Math.min(1, Math.max(0, drag.cx + (e.clientX - drag.x) / stage.clientWidth));
+  z.cy = Math.min(1, Math.max(0, drag.cy + (e.clientY - drag.y) / stage.clientHeight)); place();
+});
+face.addEventListener("pointerup", () => (drag = null));
+
+// optional: camera background + one-tap auto placement
+const video = document.createElement("video"); video.muted = true; video.playsInline = true;
+let landmarker = null, autoDone = false;
+$("#camBtn").onclick = async () => {
+  $("#msg").textContent = "카메라 여는 중…";
+  try {
+    const s = await Promise.race([navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } }),
+      new Promise((_, r) => setTimeout(() => r({ name: "Timeout" }), 8000))]);
+    video.srcObject = s; await video.play();
+    $("#msg").textContent = "얼굴을 찾는 중…";
+    const fs = await FilesetResolver.forVisionTasks(new URL("./lib/wasm", location.href).href);
+    landmarker = await FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL("./lib/face_landmarker.task", location.href).href }, runningMode: "VIDEO", numFaces: 1 });
+  } catch (e) {
+    $("#msg").textContent = e.name === "Timeout" || e.name === "NotReadableError"
+      ? "카메라를 다른 프로그램(Studio 등)이 쓰고 있어요. 원을 직접 끌어서 맞춰 주세요."
+      : "카메라를 열 수 없어요. 원을 직접 끌어서 맞춰 주세요.";
+  }
+};
+
+(function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (video.readyState >= 2) {
+    const m = makeMapper(cv, video.videoWidth, video.videoHeight, true);
+    ctx.save(); ctx.translate(cv.width, 0); ctx.scale(-1, 1);
+    ctx.drawImage(video, cv.width - m.ox - m.dw, m.oy, m.dw, m.dh); ctx.restore();
+    if (landmarker && !autoDone) {
+      const r = landmarker.detectForVideo(video, now);
+      const lm = r.faceLandmarks?.[0];
+      if (lm) {
+        const a = m.pt(lm[234].x, lm[234].y), b = m.pt(lm[454].x, lm[454].y), t = m.pt(lm[10].x, lm[10].y), c = m.pt(lm[152].x, lm[152].y);
+        z.fw = Math.abs(b.x - a.x) / cv.width; z.cx = (a.x + b.x) / 2 / cv.width; z.cy = (t.y + c.y) / 2 / cv.height;
+        autoDone = true; place(); $("#msg").textContent = "얼굴 자리를 자동으로 맞췄어요 ✓ 필요하면 원을 끌어서 다듬으세요.";
+      }
+    }
+  }
+  // preview effects at the zone, exactly as overlay.html draws them
+  const W = cv.width, H = cv.height, fpx = z.fw * W, fh = fpx * 1.3, X = z.cx * W, Y = z.cy * H, n = (x, y) => ({ x: x / W, y: y / H });
+  const lm = { 10: n(X, Y - fh * 0.5), 152: n(X, Y + fh * 0.5), 234: n(X - fpx / 2, Y), 454: n(X + fpx / 2, Y), 50: n(X - fpx * 0.27, Y + fh * 0.12), 280: n(X + fpx * 0.27, Y + fh * 0.12) };
+  drawEffects(ctx, lm, makeMapper(cv, W, H, false), now);
+})();
+layout();
+setTimeout(() => trigger("blue", 6), 600);
+</script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>선물 이펙트 오버레이</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:transparent}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:rgba(0,0,0,.65);color:#fff;
+    padding:8px 14px;border-radius:999px;font:14px -apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;opacity:0;transition:opacity .3s}
+  #toast.show{opacity:1}
+  #zone{position:fixed;border:3px dashed #ff4f8b;border-radius:50%;pointer-events:none;display:none}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="zone"></div>
+<div id="toast"></div>
+<script type="module">
+// Studio "링크" source page: no camera. Effects appear around a face spot the host set once on setup.html.
+import { FX_NAMES, trigger, drawEffects, makeMapper } from "./fx-common.js";
+const params = new URLSearchParams(location.search);
+const [cx, cy, fw] = (params.get("zone") || "0.5,0.33,0.36").split(",").map(Number);
+const dur = Math.min(60, Math.max(2, Number(params.get("dur")) || 8));
+const cv = document.getElementById("stage"), ctx = cv.getContext("2d");
+function resize() { const d = Math.min(2, devicePixelRatio || 1); cv.width = innerWidth * d; cv.height = innerHeight * d; }
+addEventListener("resize", resize); resize();
+
+// a face shape built from the zone (normalized to this page): width fw (of page width), face height ≈ 1.3 × width
+function zoneFace() {
+  const W = cv.width, H = cv.height, fpx = fw * W, fh = fpx * 1.3, X = cx * W, Y = cy * H;
+  const n = (x, y) => ({ x: x / W, y: y / H });
+  return { 10: n(X, Y - fh * 0.5), 152: n(X, Y + fh * 0.5), 234: n(X - fpx / 2, Y), 454: n(X + fpx / 2, Y),
+           50: n(X - fpx * 0.27, Y + fh * 0.12), 280: n(X + fpx * 0.27, Y + fh * 0.12) };
+}
+
+let toastT;
+function toast(t) { if (params.get("toast") !== "1") return; const el = document.getElementById("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("show"), 1600); }
+function gift(name, who) { if (trigger(name, dur)) toast("🎁 " + who); }
+window.triggerGift = gift;
+
+if (params.get("demo") === "1") {
+  setTimeout(() => gift("blue", "자동 테스트"), 2000);
+  setInterval(() => gift(FX_NAMES[Math.floor(Math.random() * FX_NAMES.length)], "자동 테스트"), 10000);
+}
+if (params.get("showzone") === "1") {
+  const z = document.getElementById("zone"); z.style.display = "block";
+  const place = () => { const w = fw * innerWidth, h = w * 1.3; Object.assign(z.style, { left: cx * innerWidth - w / 2 + "px", top: cy * innerHeight - h / 2 + "px", width: w + "px", height: h + "px" }); };
+  place(); addEventListener("resize", place);
+}
+addEventListener("keydown", e => { const i = "123".indexOf(e.key); if (i >= 0) gift(FX_NAMES[i], "테스트"); });
+
+(function loop() {
+  requestAnimationFrame(loop);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  drawEffects(ctx, zoneFace(), makeMapper(cv, cv.width, cv.height, false), performance.now());
+})();
+</script>
+</body>
+</html>
