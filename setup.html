@@ -55,7 +55,7 @@
     <div class="row"><button data-fx="blue">파란 하트</button><button data-fx="blossom">볼 하트</button><button data-fx="tree">트리</button></div>
 
     <div class="step">4. TikTok LIVE Studio에 넣기</div>
-    <div class="muted">Studio → 소스 추가 → <b>링크</b> → 아래 주소 붙여넣기 → 화면 전체 크기로 맞추기</div>
+    <div class="tip">① Studio → 소스 추가 → <b>링크</b> → 아래 주소 붙여넣기<br>② 같은 창에서 <b>사용자 지정 해상도</b>를 켜고 <b id="res">1080 × 1920</b> 입력 → 적용<br>③ 링크 레이어를 방송 화면 <b>전체에 꽉 차게</b> 늘리기 (위·아래·양옆 여백 0)</div>
     <div class="url" id="url"></div>
     <button class="primary" id="copy">주소 복사</button>
     <label class="muted"><input type="checkbox" id="demo" checked> 테스트용: 10초마다 자동으로 이펙트 보여주기</label>
@@ -81,6 +81,8 @@ function place() {
   $("#size").value = Math.round(z.fw * 100);
   const u = new URL("overlay.html", location.href);
   u.searchParams.set("zone", [z.cx, z.cy, z.fw].map(v => v.toFixed(3)).join(","));
+  u.searchParams.set("r", z.ratio.toFixed(4));
+  $("#res").textContent = z.ratio < 1 ? "1080 × 1920" : "1920 × 1080";
   if ($("#demo").checked) u.searchParams.set("demo", "1");
   $("#url").textContent = u.href;
   try { localStorage.setItem("fx-zone", JSON.stringify(z)); } catch {}

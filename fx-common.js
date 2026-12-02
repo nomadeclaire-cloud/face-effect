@@ -72,7 +72,7 @@ export function drawEffects(ctx, lm, m, now) {
     const a = Math.min(tIn, tOut), pop = 0.7 + 0.3 * easeOut(tIn);
     if (k === "blue") {
       const w = FW * 0.85 * pop, d = FW * 0.42;
-      drawFx(ctx, fx, T.x + up.x * d, T.y + up.y * d, w, A0, a);
+      drawFx(ctx, fx, T.x + up.x * d, Math.max(T.y + up.y * d, w * 0.5), w, A0, a); // keep the whole heart on screen
     } else if (k === "blossom") {
       const pl = m.pt(lc.x, lc.y), pr = m.pt(rc.x, rc.y);
       const P = smooth("c1", pl.x, pl.y), Q = smooth("c2", pr.x, pr.y);

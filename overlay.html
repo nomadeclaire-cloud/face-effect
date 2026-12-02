@@ -22,14 +22,20 @@
 import { FX_NAMES, trigger, drawEffects, makeMapper } from "./fx-common.js";
 const params = new URLSearchParams(location.search);
 const [cx, cy, fw] = (params.get("zone") || "0.5,0.33,0.36").split(",").map(Number);
+// r = broadcast canvas ratio (w/h) the zone was set on; the zone lives on that virtual canvas, fitted inside whatever size Studio gives this page
+const R = Number(params.get("r")) || 9 / 16;
 const dur = Math.min(60, Math.max(2, Number(params.get("dur")) || 8));
 const cv = document.getElementById("stage"), ctx = cv.getContext("2d");
 function resize() { const d = Math.min(2, devicePixelRatio || 1); cv.width = innerWidth * d; cv.height = innerHeight * d; }
 addEventListener("resize", resize); resize();
 
 // a face shape built from the zone (normalized to this page): width fw (of page width), face height ≈ 1.3 × width
+function frame() { // virtual canvas, "contain" fit, centered
+  let w = cv.width, h = w / R; if (h > cv.height) { h = cv.height; w = h * R; }
+  return { x: (cv.width - w) / 2, y: (cv.height - h) / 2, w, h };
+}
 function zoneFace() {
-  const W = cv.width, H = cv.height, fpx = fw * W, fh = fpx * 1.3, X = cx * W, Y = cy * H;
+  const f = frame(), W = cv.width, H = cv.height, fpx = fw * f.w, fh = fpx * 1.3, X = f.x + cx * f.w, Y = f.y + cy * f.h;
   const n = (x, y) => ({ x: x / W, y: y / H });
   return { 10: n(X, Y - fh * 0.5), 152: n(X, Y + fh * 0.5), 234: n(X - fpx / 2, Y), 454: n(X + fpx / 2, Y),
            50: n(X - fpx * 0.27, Y + fh * 0.12), 280: n(X + fpx * 0.27, Y + fh * 0.12) };
@@ -46,7 +52,7 @@ if (params.get("demo") === "1") {
 }
 if (params.get("showzone") === "1") {
   const z = document.getElementById("zone"); z.style.display = "block";
-  const place = () => { const w = fw * innerWidth, h = w * 1.3; Object.assign(z.style, { left: cx * innerWidth - w / 2 + "px", top: cy * innerHeight - h / 2 + "px", width: w + "px", height: h + "px" }); };
+  const place = () => { const d = cv.width / innerWidth, f = frame(), w = fw * f.w / d, h = w * 1.3; Object.assign(z.style, { left: (f.x + cx * f.w) / d - w / 2 + "px", top: (f.y + cy * f.h) / d - h / 2 + "px", width: w + "px", height: h + "px" }); };
   place(); addEventListener("resize", place);
 }
 addEventListener("keydown", e => { const i = "123".indexOf(e.key); if (i >= 0) gift(FX_NAMES[i], "테스트"); });
