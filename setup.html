@@ -16,6 +16,8 @@
   .stagebox{display:flex;justify-content:center;align-items:flex-start}
   #stage{position:relative;background:var(--stage);border-radius:12px;overflow:hidden;touch-action:none;max-width:100%}
   #stage canvas{position:absolute;inset:0;width:100%;height:100%}
+  #empty{position:absolute;left:0;right:0;bottom:12%;text-align:center;color:#fff;opacity:.85;font-size:15px;line-height:1.6;pointer-events:none}
+  .tip{font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
   #face{position:absolute;border:3px dashed var(--accent);border-radius:50%;cursor:grab;box-shadow:0 0 0 2000px rgba(0,0,0,.08)}
   #face span{position:absolute;left:50%;top:-30px;transform:translateX(-50%);background:var(--accent);color:#fff;font-size:12px;padding:2px 8px;border-radius:999px;white-space:nowrap}
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -35,7 +37,7 @@
   <div>
     <h1>선물 이펙트 설정</h1>
     <p class="muted">방송 화면에서 내 얼굴이 있는 자리에 분홍 원을 맞춰 주세요. 한 번만 하면 돼요.</p>
-    <div class="stagebox"><div id="stage"><canvas id="cv"></canvas><div id="face"><span>내 얼굴 자리</span></div></div></div>
+    <div class="stagebox"><div id="stage"><canvas id="cv"></canvas><div id="empty">방송 화면 캡처를 여기에 붙여넣으세요<br><b>Ctrl + V</b></div><div id="face"><span>내 얼굴 자리</span></div></div></div>
   </div>
   <div class="card">
     <div class="step">1. 방송 화면 비율</div>
@@ -44,7 +46,9 @@
     <div class="step">2. 얼굴 자리 맞추기</div>
     <div class="muted">분홍 원을 끌어서 옮기고, 아래 막대로 크기를 맞춰요.</div>
     <input type="range" id="size" min="12" max="70" value="36" aria-label="얼굴 크기">
-    <button id="camBtn">📷 내 카메라 보면서 맞추기 (자동으로 찾아줘요)</button>
+    <div class="tip"><b>추천: 방송 화면 캡처로 맞추기</b><br>① Studio를 켠 상태에서 키보드 <b>Win + Shift + S</b><br>② Studio의 방송 화면 부분만 네모로 드래그<br>③ 이 페이지를 클릭하고 <b>Ctrl + V</b><br>얼굴 자리를 자동으로 찾아줘요.</div>
+    <div class="row"><button id="fileBtn">🖼 캡처 파일 고르기</button><button id="camBtn">📷 카메라로 맞추기</button></div>
+    <input type="file" id="file" accept="image/*" hidden>
     <div id="msg"></div>
 
     <div class="step">3. 미리보기</div>
@@ -105,6 +109,35 @@ face.addEventListener("pointermove", e => {
 face.addEventListener("pointerup", () => (drag = null));
 
 // optional: camera background + one-tap auto placement
+let bg = null; // pasted screenshot of the Studio broadcast screen
+let imgMarker = null;
+async function loadModel(mode) {
+  const fs = await FilesetResolver.forVisionTasks(new URL("./lib/wasm", location.href).href);
+  return FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL("./lib/face_landmarker.task", location.href).href }, runningMode: mode, numFaces: 1 });
+}
+async function useImage(blob) {
+  if (!blob || !blob.type.startsWith("image/")) return;
+  const img = new Image(); img.src = URL.createObjectURL(blob); await img.decode();
+  bg = img; if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
+  z.ratio = img.naturalWidth / img.naturalHeight;
+  $("#r916").classList.toggle("on", Math.abs(z.ratio - 9 / 16) < 0.05); $("#r169").classList.toggle("on", Math.abs(z.ratio - 16 / 9) < 0.05);
+  layout(); $("#empty").hidden = true;
+  $("#msg").textContent = "캡처에서 얼굴을 찾는 중…";
+  try {
+    imgMarker = imgMarker || await loadModel("IMAGE");
+    const lm = imgMarker.detect(img).faceLandmarks?.[0];
+    if (!lm) { $("#msg").textContent = "캡처에서 얼굴을 못 찾았어요. 원을 직접 끌어서 맞춰 주세요."; return; }
+    const xs = [lm[234].x, lm[454].x];
+    z.fw = Math.abs(xs[1] - xs[0]); z.cx = (xs[0] + xs[1]) / 2; z.cy = (lm[10].y + lm[152].y) / 2;
+    place(); $("#msg").textContent = "얼굴 자리를 자동으로 맞췄어요 ✓ 이제 아래 '주소 복사'를 누르세요.";
+  } catch { $("#msg").textContent = "원을 직접 끌어서 맞춰 주세요."; }
+}
+addEventListener("paste", e => { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/")); if (it) useImage(it.getAsFile()); });
+$("#fileBtn").onclick = () => $("#file").click();
+$("#file").onchange = e => useImage(e.target.files[0]);
+stage.addEventListener("dragover", e => e.preventDefault());
+stage.addEventListener("drop", e => { e.preventDefault(); useImage(e.dataTransfer.files[0]); });
+
 const video = document.createElement("video"); video.muted = true; video.playsInline = true;
 let landmarker = null, autoDone = false;
 $("#camBtn").onclick = async () => {
@@ -113,12 +146,12 @@ $("#camBtn").onclick = async () => {
     const s = await Promise.race([navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } }),
       new Promise((_, r) => setTimeout(() => r({ name: "Timeout" }), 8000))]);
     video.srcObject = s; await video.play();
+    bg = null; $("#empty").hidden = true; autoDone = false;
     $("#msg").textContent = "얼굴을 찾는 중…";
-    const fs = await FilesetResolver.forVisionTasks(new URL("./lib/wasm", location.href).href);
-    landmarker = await FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL("./lib/face_landmarker.task", location.href).href }, runningMode: "VIDEO", numFaces: 1 });
+    landmarker = landmarker || await loadModel("VIDEO");
   } catch (e) {
     $("#msg").textContent = e.name === "Timeout" || e.name === "NotReadableError"
-      ? "카메라를 다른 프로그램(Studio 등)이 쓰고 있어요. 원을 직접 끌어서 맞춰 주세요."
+      ? "카메라를 Studio가 쓰고 있어서 열 수 없어요. 위의 '방송 화면 캡처' 방법으로 맞춰 주세요."
       : "카메라를 열 수 없어요. 원을 직접 끌어서 맞춰 주세요.";
   }
 };
@@ -127,7 +160,8 @@ $("#camBtn").onclick = async () => {
   requestAnimationFrame(loop);
   const now = performance.now();
   ctx.clearRect(0, 0, cv.width, cv.height);
-  if (video.readyState >= 2) {
+  if (bg) ctx.drawImage(bg, 0, 0, cv.width, cv.height);
+  else if (video.readyState >= 2) {
     const m = makeMapper(cv, video.videoWidth, video.videoHeight, true);
     ctx.save(); ctx.translate(cv.width, 0); ctx.scale(-1, 1);
     ctx.drawImage(video, cv.width - m.ox - m.dw, m.oy, m.dw, m.dh); ctx.restore();
