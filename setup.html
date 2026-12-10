@@ -30,6 +30,13 @@
   input[type=range]{width:100%}
   .url{font-size:12px;word-break:break-all;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;user-select:all}
   #msg{font-size:13px;color:var(--muted)}
+  label.field{display:flex;flex-direction:column;gap:4px}
+  input:not([type]),input[type=number]{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%;box-sizing:border-box;min-width:0}
+  table.map{border-collapse:collapse;font-size:13px;width:100%}
+  table.map th{color:var(--muted);font-weight:400;text-align:left;padding:2px 4px}
+  table.map td{padding:3px 4px}
+  table.map td:first-child{white-space:nowrap}
+  table.map td:nth-child(2){width:72px}
 </style>
 </head>
 <body>
@@ -54,7 +61,18 @@
     <div class="step">3. 미리보기</div>
     <div class="row"><button data-fx="blue">파란 하트</button><button data-fx="blossom">볼 하트</button><button data-fx="tree">트리</button></div>
 
-    <div class="step">4. TikTok LIVE Studio에 넣기</div>
+    <div class="step">4. 선물 연결</div>
+    <label class="muted field">내 TikTok 아이디<input id="tt" placeholder="@아이디" autocomplete="off"></label>
+    <label class="muted field">연결 키 (Euler Stream API 키)<input id="key" placeholder="테스트 기간에만 필요해요" autocomplete="off" spellcheck="false"></label>
+    <div class="muted">어떤 선물에 어떤 이펙트를 보여줄지 정해요. 코인 기준은 그 코인 이상인 선물에 적용돼요. 특정 선물을 정하려면 선물 이름을 쉼표로 적어요 (예: Rose, Heart Me).</div>
+    <table class="map"><tr><th>이펙트</th><th>코인 이상</th><th>특정 선물</th></tr>
+      <tr><td>볼 하트</td><td><input data-min="blossom" type="number" min="0" value="1"></td><td><input data-names="blossom"></td></tr>
+      <tr><td>파란 하트</td><td><input data-min="blue" type="number" min="0" value="10"></td><td><input data-names="blue"></td></tr>
+      <tr><td>트리</td><td><input data-min="tree" type="number" min="0" value="100"></td><td><input data-names="tree"></td></tr>
+    </table>
+    <div class="muted">코인 칸을 비우면 코인 기준을 쓰지 않아요.</div>
+
+    <div class="step">5. TikTok LIVE Studio에 넣기</div>
     <div class="tip">① Studio → 소스 추가 → <b>링크</b> → 아래 주소 붙여넣기<br>② 같은 창에서 <b>사용자 지정 해상도</b>를 켜고 <b id="res">1080 × 1920</b> 입력 → 적용<br>③ 링크 레이어를 방송 화면 <b>전체에 꽉 차게</b> 늘리기 (위·아래·양옆 여백 0)</div>
     <div class="url" id="url"></div>
     <button class="primary" id="copy">주소 복사</button>
@@ -84,6 +102,17 @@ function place() {
   u.searchParams.set("r", z.ratio.toFixed(4));
   $("#res").textContent = z.ratio < 1 ? "1080 × 1920" : "1920 × 1080";
   if ($("#demo").checked) u.searchParams.set("demo", "1");
+  const tt = $("#tt").value.trim().replace(/^@/, "");
+  if (tt) {
+    u.searchParams.set("tt", tt);
+    if ($("#key").value.trim()) u.searchParams.set("key", $("#key").value.trim());
+    u.searchParams.set("fx", [...document.querySelectorAll("[data-min]")].filter(i => i.value !== "").map(i => i.dataset.min + ":" + i.value).join(",") || "none:0");
+    const g = [];
+    document.querySelectorAll("[data-names]").forEach(i => i.value.split(",").map(v => v.trim()).filter(Boolean).forEach(n => g.push(n.replace(/[:,]/g, "") + ":" + i.dataset.names)));
+    if (g.length) u.searchParams.set("g", g.join(","));
+  }
+  try { localStorage.setItem("fx-gifts", JSON.stringify({ tt: $("#tt").value, key: $("#key").value,
+    min: [...document.querySelectorAll("[data-min]")].map(i => i.value), names: [...document.querySelectorAll("[data-names]")].map(i => i.value) })); } catch {}
   $("#url").textContent = u.href;
   try { localStorage.setItem("fx-zone", JSON.stringify(z)); } catch {}
 }
@@ -93,6 +122,13 @@ $("#r169").onclick = () => { z.ratio = 16 / 9; $("#r169").classList.add("on"); $
 if (z.ratio > 1) { $("#r169").classList.add("on"); $("#r916").classList.remove("on"); }
 $("#size").oninput = e => { z.fw = e.target.value / 100; place(); };
 $("#demo").onchange = place;
+try { const s = JSON.parse(localStorage.getItem("fx-gifts") || "null"); if (s) {
+  $("#tt").value = s.tt || ""; $("#key").value = s.key || "";
+  document.querySelectorAll("[data-min]").forEach((i, k) => { if (s.min?.[k] != null) i.value = s.min[k]; });
+  document.querySelectorAll("[data-names]").forEach((i, k) => { if (s.names?.[k] != null) i.value = s.names[k]; });
+} } catch {}
+document.querySelectorAll("#tt,#key,[data-min],[data-names]").forEach(i => (i.oninput = place));
+$("#tt").addEventListener("change", () => { if ($("#tt").value.trim()) { $("#demo").checked = false; place(); } }); // real gifts replace the 10-second test
 $("#copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("#url").textContent); $("#copy").textContent = "복사했어요 ✓"; }
   catch { $("#copy").textContent = "주소를 직접 선택해서 복사하세요"; }

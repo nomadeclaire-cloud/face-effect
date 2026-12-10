@@ -139,3 +139,83 @@ export function connectLink(room, onMsg, onState = () => {}) {
     get online() { return connected; },
   };
 }
+
+// ---------- real TikTok LIVE gifts ----------
+// Unofficial feed through Euler Stream (eulerstream.com). Messages arrive as JSON bundles:
+// { messages: [{ type: "WebcastGiftMessage", data: {...} }, { type: "room.status", data: {...} }, ...] }
+// auth: { key } = Euler API key (testing only: it sits in the link), or { jwtUrl } = our token server that returns a short-lived JWT.
+const CLOSE_TEXT = {
+  4401: "연결 키가 맞지 않아요", 4403: "이 계정에 연결할 권한이 없어요", 4404: "아직 라이브 중이 아니에요",
+  4429: "동시에 연결된 곳이 너무 많아요", 4005: "라이브가 끝났어요", 4555: "8시간이 지나 다시 연결해요",
+};
+export function connectTikTok(user, auth, onGift, onState = () => {}) {
+  user = String(user || "").trim().replace(/^https?:\/\/(www\.)?tiktok\.com\//, "").replace(/\/live.*$/, "").replace(/^@/, "");
+  let ws = null, wait = 15000, stopped = false, timer = null;
+  const seen = new Map(); // ignore the same gift message twice
+  async function url() {
+    const u = new URL("wss://ws.eulerstream.com");
+    u.searchParams.set("uniqueId", user);
+    if (auth.jwtUrl) {
+      const r = await fetch(auth.jwtUrl + (auth.jwtUrl.includes("?") ? "&" : "?") + "user=" + encodeURIComponent(user));
+      if (!r.ok) throw new Error("token " + r.status);
+      u.searchParams.set("jwtKey", (await r.json()).token);
+    } else if (auth.key) u.searchParams.set("apiKey", auth.key);
+    return u.href;
+  }
+  function later(ms, why) {
+    if (stopped) return;
+    onState("waiting", why); clearTimeout(timer);
+    timer = setTimeout(open, ms);
+  }
+  async function open() {
+    if (stopped) return;
+    onState("connecting");
+    let href; try { href = await url(); } catch { return later(wait = Math.min(wait * 2, 120000), "연결 준비에 실패했어요"); }
+    ws = new WebSocket(href);
+    ws.onmessage = e => {
+      let msg; try { msg = JSON.parse(e.data); } catch { return; }
+      for (const m of msg.messages || [msg]) {
+        if (m.type === "room.status" && m.data?.state === "connected") { wait = 15000; onState("online", "@" + user); }
+        if (m.type !== "WebcastGiftMessage" || !m.data) continue;
+        const d = m.data, g = d.giftDetails || {};
+        const combo = g.giftType === 1 || g.combo;
+        if (combo && Number(d.repeatEnd) === 1) continue; // end-of-streak repeat; the streak already fired
+        const id = d.common?.msgId || d.logId || d.orderId;
+        if (id) { if (seen.has(id)) continue; seen.set(id, 1); if (seen.size > 300) seen.delete(seen.keys().next().value); }
+        onGift({ id: String(d.giftId || g.id || ""), name: g.giftName || "", coins: Number(g.diamondCount) || 0,
+                 count: Number(d.repeatCount) || 1, who: d.user?.nickname || d.user?.uniqueId || "" });
+      }
+    };
+    ws.onopen = () => onState("open");
+    ws.onclose = e => {
+      ws = null;
+      const why = CLOSE_TEXT[e.code] || "연결이 끊겼어요 (" + e.code + ")";
+      if (e.code === 4401 || e.code === 4403) { onState("error", why); return; } // wrong key: retrying will not help
+      if (e.code === 4555) return later(2000, why);
+      later(wait, why); wait = Math.min(wait * 2, e.code === 4429 ? 300000 : 60000);
+    };
+  }
+  open();
+  return { stop() { stopped = true; clearTimeout(timer); if (ws) ws.close(); } };
+}
+
+// Which effect a gift plays. rules: { byName: {rose:"blue", "5655":"tree"}, tiers: [[100,"tree"],[10,"blue"],[1,"blossom"]] }
+export function pickEffect(gift, rules) {
+  const n = rules.byName || {};
+  const hit = n[gift.name.toLowerCase()] || n[gift.id];
+  if (hit) return hit === "none" ? null : hit;
+  for (const [min, fx] of rules.tiers || []) if (gift.coins >= min) return fx;
+  return null;
+}
+export function parseRules(params) {
+  const byName = {}, tiers = [];
+  for (const part of (params.get("g") || "").split(",")) {
+    const i = part.lastIndexOf(":"); if (i < 1) continue;
+    byName[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).trim();
+  }
+  for (const part of (params.get("fx") || "blossom:1,blue:10,tree:100").split(",")) {
+    const [fx, min] = part.split(":"); if (FX[fx] && min !== "" && !isNaN(min)) tiers.push([Number(min), fx]);
+  }
+  tiers.sort((a, b) => b[0] - a[0]);
+  return { byName, tiers };
+}

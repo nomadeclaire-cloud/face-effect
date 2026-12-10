@@ -19,7 +19,7 @@
 <div id="toast"></div>
 <script type="module">
 // Studio "링크" source page: no camera. Effects appear around a face spot the host set once on setup.html.
-import { FX_NAMES, trigger, drawEffects, makeMapper } from "./fx-common.js";
+import { FX_NAMES, trigger, drawEffects, makeMapper, connectTikTok, pickEffect, parseRules } from "./fx-common.js";
 const params = new URLSearchParams(location.search);
 const [cx, cy, fw] = (params.get("zone") || "0.5,0.33,0.36").split(",").map(Number);
 // r = broadcast canvas ratio (w/h) the zone was set on; the zone lives on that virtual canvas, fitted inside whatever size Studio gives this page
@@ -42,10 +42,24 @@ function zoneFace() {
 }
 
 let toastT;
-function toast(t) { if (params.get("toast") !== "1") return; const el = document.getElementById("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("show"), 1600); }
+function toast(t, force) { if (!force && params.get("toast") !== "1") return; const el = document.getElementById("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("show"), force ? 4000 : 1600); }
 function gift(name, who) { if (trigger(name, dur)) toast("🎁 " + who); }
 window.triggerGift = gift;
 
+// real gifts: ?tt=<TikTok ID>&key=<Euler Stream API key>  (or &auth=<token server URL>)
+const tt = params.get("tt");
+if (tt) {
+  const rules = parseRules(params), showStatus = params.get("status") !== "0";
+  const STATE = { connecting: "선물 연결 중…", online: "✅ 선물 연결됨", waiting: "⏳ ", error: "⚠️ " };
+  connectTikTok(tt, { key: params.get("key"), jwtUrl: params.get("auth") }, g => {
+    const fx = pickEffect(g, rules);
+    if (fx) gift(fx, g.who + " · " + g.name);
+    console.log("gift", g, "→", fx);
+  }, (state, info) => {
+    console.log("tiktok", state, info || "");
+    if (showStatus && STATE[state]) toast(STATE[state] + (state === "online" ? " " + info : info || ""), true);
+  });
+}
 if (params.get("demo") === "1") {
   setTimeout(() => gift("blue", "자동 테스트"), 2000);
   setInterval(() => gift(FX_NAMES[Math.floor(Math.random() * FX_NAMES.length)], "자동 테스트"), 10000);
