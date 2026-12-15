@@ -146,7 +146,7 @@ export function connectLink(room, onMsg, onState = () => {}) {
 // auth: { key } = Euler API key (testing only: it sits in the link), or { jwtUrl } = our token server that returns a short-lived JWT.
 const CLOSE_TEXT = {
   4401: "연결 키가 맞지 않아요", 4403: "이 계정에 연결할 권한이 없어요", 4404: "아직 라이브 중이 아니에요",
-  4429: "동시에 연결된 곳이 너무 많아요", 4005: "라이브가 끝났어요", 4555: "8시간이 지나 다시 연결해요",
+  4400: "TikTok 아이디나 키를 다시 확인해 주세요", 4429: "동시에 연결된 곳이 너무 많아요", 4005: "라이브가 끝났어요", 4555: "8시간이 지나 다시 연결해요",
 };
 export function connectTikTok(user, auth, onGift, onState = () => {}) {
   user = String(user || "").trim().replace(/^https?:\/\/(www\.)?tiktok\.com\//, "").replace(/\/live.*$/, "").replace(/^@/, "");
@@ -155,6 +155,7 @@ export function connectTikTok(user, auth, onGift, onState = () => {}) {
   async function url() {
     const u = new URL("wss://ws.eulerstream.com");
     u.searchParams.set("uniqueId", user);
+    u.searchParams.set("schemaVersion", "v2");
     if (auth.jwtUrl) {
       const r = await fetch(auth.jwtUrl + (auth.jwtUrl.includes("?") ? "&" : "?") + "user=" + encodeURIComponent(user));
       if (!r.ok) throw new Error("token " + r.status);
@@ -172,17 +173,18 @@ export function connectTikTok(user, auth, onGift, onState = () => {}) {
     onState("connecting");
     let href; try { href = await url(); } catch { return later(wait = Math.min(wait * 2, 120000), "연결 준비에 실패했어요"); }
     ws = new WebSocket(href);
+    let live = false;
     ws.onmessage = e => {
+      if (typeof e.data !== "string") return;
       let msg; try { msg = JSON.parse(e.data); } catch { return; }
+      if (!live) { live = true; wait = 15000; onState("online", "@" + user); } // any message means Euler reached the live
       for (const m of msg.messages || [msg]) {
-        if (m.type === "room.status" && m.data?.state === "connected") { wait = 15000; onState("online", "@" + user); }
+        onState("event", m.type);
         if (m.type !== "WebcastGiftMessage" || !m.data) continue;
-        const d = m.data, g = d.giftDetails || {};
-        const combo = g.giftType === 1 || g.combo;
-        if (combo && Number(d.repeatEnd) === 1) continue; // end-of-streak repeat; the streak already fired
-        const id = d.common?.msgId || d.logId || d.orderId;
+        const d = m.data, g = d.giftDetails || d.gift || {};
+        const id = d.common?.msgId;
         if (id) { if (seen.has(id)) continue; seen.set(id, 1); if (seen.size > 300) seen.delete(seen.keys().next().value); }
-        onGift({ id: String(d.giftId || g.id || ""), name: g.giftName || "", coins: Number(g.diamondCount) || 0,
+        onGift({ id: String(d.giftId || g.id || ""), name: g.giftName || g.name || d.giftName || "", coins: Number(g.diamondCount ?? d.diamondCount) || 0,
                  count: Number(d.repeatCount) || 1, who: d.user?.nickname || d.user?.uniqueId || "" });
       }
     };
@@ -190,7 +192,7 @@ export function connectTikTok(user, auth, onGift, onState = () => {}) {
     ws.onclose = e => {
       ws = null;
       const why = CLOSE_TEXT[e.code] || "연결이 끊겼어요 (" + e.code + ")";
-      if (e.code === 4401 || e.code === 4403) { onState("error", why); return; } // wrong key: retrying will not help
+      if (e.code === 4400 || e.code === 4401 || e.code === 4403) { onState("error", why); return; } // wrong key: retrying will not help
       if (e.code === 4555) return later(2000, why);
       later(wait, why); wait = Math.min(wait * 2, e.code === 4429 ? 300000 : 60000);
     };

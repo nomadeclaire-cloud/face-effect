@@ -56,6 +56,7 @@ if (tt) {
     if (fx) gift(fx, g.who + " · " + g.name);
     console.log("gift", g, "→", fx);
   }, (state, info) => {
+    if (state === "event") return;
     console.log("tiktok", state, info || "");
     if (showStatus && STATE[state]) toast(STATE[state] + (state === "online" ? " " + info : info || ""), true);
   });

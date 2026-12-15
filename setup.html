@@ -71,6 +71,8 @@
       <tr><td>트리</td><td><input data-min="tree" type="number" min="0" value="100"></td><td><input data-names="tree"></td></tr>
     </table>
     <div class="muted">코인 칸을 비우면 코인 기준을 쓰지 않아요.</div>
+    <button id="testBtn">🔌 연결 테스트 (라이브 중일 때)</button>
+    <div class="url" id="testLog" hidden></div>
 
     <div class="step">5. TikTok LIVE Studio에 넣기</div>
     <div class="tip">① Studio → 소스 추가 → <b>링크</b> → 아래 주소 붙여넣기<br>② 같은 창에서 <b>사용자 지정 해상도</b>를 켜고 <b id="res">1080 × 1920</b> 입력 → 적용<br>③ 링크 레이어를 방송 화면 <b>전체에 꽉 차게</b> 늘리기 (위·아래·양옆 여백 0)</div>
@@ -80,7 +82,7 @@
   </div>
 </div>
 <script type="module">
-import { FX_NAMES, trigger, drawEffects, makeMapper } from "./fx-common.js";
+import { FX_NAMES, trigger, drawEffects, makeMapper, connectTikTok, pickEffect, parseRules } from "./fx-common.js";
 import { FaceLandmarker, FilesetResolver } from "./lib/vision_bundle.mjs";
 const $ = s => document.querySelector(s);
 const stage = $("#stage"), cv = $("#cv"), ctx = cv.getContext("2d"), face = $("#face");
@@ -135,6 +137,25 @@ $("#copy").onclick = async () => {
   setTimeout(() => ($("#copy").textContent = "주소 복사"), 2000);
 };
 document.querySelectorAll("[data-fx]").forEach(b => (b.onclick = () => trigger(b.dataset.fx, 6)));
+
+// connection test: same code as the Studio link, run here so problems are visible
+let testConn = null;
+$("#testBtn").onclick = () => {
+  const box = $("#testLog"), log = t => { box.hidden = false; box.textContent = (new Date().toLocaleTimeString() + "  " + t + "\n" + box.textContent).slice(0, 3000); };
+  if (testConn) { testConn.stop(); testConn = null; $("#testBtn").textContent = "🔌 연결 테스트 (라이브 중일 때)"; log("테스트를 멈췄어요"); return; }
+  const tt = $("#tt").value.trim(), key = $("#key").value.trim();
+  if (!tt || !key) { log("TikTok 아이디와 연결 키를 먼저 넣어 주세요"); return; }
+  const rules = parseRules(new URL($("#url").textContent).searchParams);
+  let events = 0;
+  $("#testBtn").textContent = "⏹ 테스트 멈추기";
+  testConn = connectTikTok(tt, { key }, g => {
+    const fx = pickEffect(g, rules); if (fx) trigger(fx, 6);
+    log("🎁 " + g.who + " → " + (g.name || "(이름 없음)") + " " + g.coins + "코인 → " + (fx ? fx : "이펙트 없음"));
+  }, (state, info) => {
+    if (state === "event") { if (++events <= 3) log("받은 신호: " + info); return; }
+    log({ connecting: "연결 시도 중…", open: "Euler 서버에 접속했어요", online: "✅ 라이브에 연결됐어요 " + info, waiting: "⏳ " + info + " (잠시 후 다시 시도)", error: "⚠️ " + info }[state] || state);
+  });
+};
 
 // drag the face circle
 let drag = null;
