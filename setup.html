@@ -103,8 +103,8 @@ function place() {
   u.searchParams.set("zone", [z.cx, z.cy, z.fw].map(v => v.toFixed(3)).join(","));
   u.searchParams.set("r", z.ratio.toFixed(4));
   $("#res").textContent = z.ratio < 1 ? "1080 × 1920" : "1920 × 1080";
-  if ($("#demo").checked) u.searchParams.set("demo", "1");
   const tt = $("#tt").value.trim().replace(/^@/, "");
+  if (!tt && $("#demo").checked) u.searchParams.set("demo", "1"); // auto test is only for before gifts are connected
   if (tt) {
     u.searchParams.set("tt", tt);
     if ($("#key").value.trim()) u.searchParams.set("key", $("#key").value.trim());
@@ -153,7 +153,7 @@ $("#testBtn").onclick = () => {
     log("🎁 " + g.who + " → " + (g.name || "(이름 없음)") + " " + g.coins + "코인 → " + (fx ? fx : "이펙트 없음"));
   }, (state, info) => {
     if (state === "event") { if (++events <= 3) log("받은 신호: " + info); return; }
-    log({ connecting: "연결 시도 중…", open: "Euler 서버에 접속했어요", online: "✅ 라이브에 연결됐어요 " + info, waiting: "⏳ " + info + " (잠시 후 다시 시도)", error: "⚠️ " + info }[state] || state);
+    log({ connecting: "연결 시도 중…", open: "Euler 서버에 접속했어요", online: "✅ 라이브에 연결됐어요 " + info, waiting: "⏳ @" + tt.replace(/^@/, "") + ": " + info + " (잠시 후 다시 시도)", error: "⚠️ " + info }[state] || state);
   });
 };
 

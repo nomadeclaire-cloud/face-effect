@@ -58,10 +58,10 @@ if (tt) {
   }, (state, info) => {
     if (state === "event") return;
     console.log("tiktok", state, info || "");
-    if (showStatus && STATE[state]) toast(STATE[state] + (state === "online" ? " " + info : info || ""), true);
+    if (showStatus && STATE[state]) toast(STATE[state] + (state === "online" ? " " + info : (info || "") + (state === "waiting" || state === "error" ? " (@" + tt.replace(/^@/, "") + ")" : "")), true);
   });
 }
-if (params.get("demo") === "1") {
+if (params.get("demo") === "1" && !tt) { // the 10-second auto test only runs when no TikTok account is connected
   setTimeout(() => gift("blue", "자동 테스트"), 2000);
   setInterval(() => gift(FX_NAMES[Math.floor(Math.random() * FX_NAMES.length)], "자동 테스트"), 10000);
 }
